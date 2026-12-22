@@ -1730,6 +1730,10 @@
   "hard_tabs": false,
   // How many columns a tab should occupy.
   "tab_size": 4,
+  // Whether to infer `tab_size` and `hard_tabs` from a file's contents when
+  // it is opened. Settings from `.editorconfig` files and modelines take
+  // precedence over the detected indentation.
+  "detect_indentation": true,
   // Number of lines to search for modelines at the beginning and end of files.
   // Modelines contain editor directives (e.g., vim/emacs settings) that configure
   // the editor behavior for specific files.

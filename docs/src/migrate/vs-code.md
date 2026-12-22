@@ -40,6 +40,7 @@ The following VS Code settings are automatically imported when you use **Import 
 | `editor.fontWeight`                         | `buffer_font_weight`                           |
 | `editor.tabSize`                            | `tab_size`                                     |
 | `editor.insertSpaces`                       | `hard_tabs` (inverted)                         |
+| `editor.detectIndentation`                  | `detect_indentation`                           |
 | `editor.wordWrap`                           | `soft_wrap`                                    |
 | `editor.wordWrapColumn`                     | `preferred_line_length`                        |
 | `editor.cursorStyle`                        | `cursor_shape`                                 |

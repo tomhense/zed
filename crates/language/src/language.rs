@@ -10,6 +10,7 @@ mod available_languages;
 mod buffer;
 mod diagnostic;
 mod diagnostic_set;
+pub mod indentation_detection;
 mod language_registry;
 
 pub mod language_settings;
@@ -69,6 +70,7 @@ use lsp::{
     CodeActionKind, InitializeParams, LanguageServerBinary, LanguageServerBinaryOptions, Uri,
 };
 pub use manifest::{ManifestDelegate, ManifestName, ManifestProvider, ManifestQuery};
+pub use indentation_detection::{DetectedIndentation, detect_indentation};
 pub use modeline::{ModelineSettings, parse_modeline};
 use parking_lot::Mutex;
 use regex::Regex;

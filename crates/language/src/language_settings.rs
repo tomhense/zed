@@ -1,7 +1,8 @@
 //! Provides `language`-related settings.
 
 use crate::{
-    Buffer, BufferSnapshot, File, Language, LanguageName, LanguageServerName, ModelineSettings,
+    Buffer, BufferSnapshot, DetectedIndentation, File, Language, LanguageName, LanguageServerName,
+    ModelineSettings,
 };
 use collections::{FxHashMap, HashMap, HashSet};
 use ec4rs::{
@@ -63,6 +64,9 @@ pub struct LanguageSettings {
     /// Whether to indent lines using tab characters, as opposed to multiple
     /// spaces.
     pub hard_tabs: bool,
+    /// Whether to infer `tab_size` and `hard_tabs` from a file's contents
+    /// when it is opened.
+    pub detect_indentation: bool,
     /// How to soft-wrap long lines of text.
     pub soft_wrap: settings::SoftWrap,
     /// How to indent soft-wrapped continuation lines.
@@ -324,11 +328,13 @@ impl LanguageSettings {
             path: f.path().as_ref(),
         });
 
-        let mut settings = AllLanguageSettings::get(location, cx).language(
-            location,
-            language.map(|l| l.name()).as_ref(),
-            cx,
-        );
+        let mut settings = AllLanguageSettings::get(location, cx)
+            .language_with_detected_indentation(
+                location,
+                language.map(|l| l.name()).as_ref(),
+                buffer.detected_indentation(),
+                cx,
+            );
 
         if let Some(modeline) = buffer.modeline() {
             merge_with_modeline(Arc::make_mut(&mut settings), modeline);
@@ -368,8 +374,13 @@ impl LanguageSettings {
         });
         let buffer_language = buffer.language().map(|l| l.name());
         let language_name = override_language.or(buffer_language.as_ref());
-        let mut settings =
-            AllLanguageSettings::get(location, cx).language(location, language_name, cx);
+        let mut settings = AllLanguageSettings::get(location, cx)
+            .language_with_detected_indentation(
+                location,
+                language_name,
+                buffer.detected_indentation(),
+                cx,
+            );
 
         if let Some(modeline) = buffer.modeline() {
             merge_with_modeline(Arc::make_mut(&mut settings), modeline);
@@ -701,6 +712,19 @@ impl AllLanguageSettings {
         language_name: Option<&LanguageName>,
         cx: &App,
     ) -> Arc<LanguageSettings> {
+        self.language_with_detected_indentation(location, language_name, None, cx)
+    }
+
+    /// Like [`Self::language`], but also applies the indentation detected
+    /// from a buffer's contents when `detect_indentation` is enabled.
+    /// Explicit `.editorconfig` properties take precedence over it.
+    pub(crate) fn language_with_detected_indentation(
+        &self,
+        location: Option<SettingsLocation<'_>>,
+        language_name: Option<&LanguageName>,
+        detected_indentation: Option<&DetectedIndentation>,
+        cx: &App,
+    ) -> Arc<LanguageSettings> {
         let settings = language_name
             .and_then(|name| self.languages.get(name))
             .unwrap_or(&self.defaults);
@@ -711,13 +735,26 @@ impl AllLanguageSettings {
                 .read(cx)
                 .properties(location.worktree_id, location.path)
         });
-        if let Some(editorconfig_properties) = editorconfig_properties {
-            let mut settings = (**settings).clone();
-            merge_with_editorconfig(&mut settings, &editorconfig_properties);
-            Arc::new(settings)
-        } else {
-            Arc::clone(settings)
+        let detected_indentation = detected_indentation.filter(|_| settings.detect_indentation);
+        if editorconfig_properties.is_none() && detected_indentation.is_none() {
+            return Arc::clone(settings);
         }
+
+        let mut settings = (**settings).clone();
+        if let Some(detected_indentation) = detected_indentation {
+            let editorconfig_hard_tabs = editorconfig_properties
+                .as_ref()
+                .and_then(editorconfig_hard_tabs);
+            merge_with_detected_indentation(
+                &mut settings,
+                detected_indentation,
+                editorconfig_hard_tabs,
+            );
+        }
+        if let Some(editorconfig_properties) = editorconfig_properties {
+            merge_with_editorconfig(&mut settings, &editorconfig_properties);
+        }
+        Arc::new(settings)
     }
 
     /// Returns whether edit predictions are enabled for the given path.
@@ -773,6 +810,28 @@ fn merge_with_modeline(settings: &mut LanguageSettings, modeline: &ModelineSetti
         .merge_from_option(modeline.ensure_final_newline.as_ref());
 }
 
+fn merge_with_detected_indentation(
+    settings: &mut LanguageSettings,
+    detected: &DetectedIndentation,
+    editorconfig_hard_tabs: Option<bool>,
+) {
+    if let Some(hard_tabs) = detected.hard_tabs {
+        settings.hard_tabs = hard_tabs;
+    }
+    // The detected size is a number of spaces, so it must not become the
+    // display width of tabs when the file ends up being indented with tabs.
+    let hard_tabs = editorconfig_hard_tabs.unwrap_or(settings.hard_tabs);
+    if !hard_tabs && let Some(tab_size) = detected.tab_size {
+        settings.tab_size = tab_size;
+    }
+}
+
+fn editorconfig_hard_tabs(cfg: &EditorconfigProperties) -> Option<bool> {
+    cfg.get::<IndentStyle>()
+        .map(|style| style == IndentStyle::Tabs)
+        .ok()
+}
+
 fn merge_with_editorconfig(settings: &mut LanguageSettings, cfg: &EditorconfigProperties) {
     let preferred_line_length = cfg.get::<MaxLineLen>().ok().and_then(|v| match v {
         MaxLineLen::Value(u) => Some(u as u32),
@@ -784,10 +843,7 @@ fn merge_with_editorconfig(settings: &mut LanguageSettings, cfg: &EditorconfigPr
             TabWidth::Value(u) => NonZeroU32::new(u as u32),
         }),
     });
-    let hard_tabs = cfg
-        .get::<IndentStyle>()
-        .map(|v| v.eq(&IndentStyle::Tabs))
-        .ok();
+    let hard_tabs = editorconfig_hard_tabs(cfg);
     let ensure_final_newline_on_save = cfg
         .get::<FinalNewline>()
         .map(|v| match v {
@@ -841,6 +897,7 @@ impl settings::Settings for AllLanguageSettings {
             LanguageSettings {
                 tab_size: settings.tab_size.unwrap(),
                 hard_tabs: settings.hard_tabs.unwrap(),
+                detect_indentation: settings.detect_indentation.unwrap(),
                 soft_wrap: settings.soft_wrap.unwrap(),
                 soft_wrap_indent: settings.soft_wrap_indent.unwrap(),
                 preferred_line_length: settings.preferred_line_length.unwrap(),

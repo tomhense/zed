@@ -565,6 +565,12 @@ pub struct LanguageSettingsContent {
     ///
     /// Default: false
     pub hard_tabs: Option<bool>,
+    /// Whether to infer `tab_size` and `hard_tabs` from a file's contents
+    /// when it is opened. Settings from `.editorconfig` files and modelines
+    /// take precedence over the detected indentation.
+    ///
+    /// Default: true
+    pub detect_indentation: Option<bool>,
     /// How to soft-wrap long lines of text.
     ///
     /// Default: none

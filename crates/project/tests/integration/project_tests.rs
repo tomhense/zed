@@ -536,6 +536,99 @@ async fn test_editorconfig_support(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+async fn test_detected_indentation(cx: &mut gpui::TestAppContext) {
+    init_test(cx);
+
+    let dir = TempTree::new(json!({
+        ".zed": {
+            "settings.json": r#"{
+                "tab_size": 4,
+                "hard_tabs": false,
+                "languages": {
+                    "JavaScript": {
+                        "detect_indentation": false,
+                    },
+                },
+            }"#,
+        },
+        "two_spaces.rs": "fn a() {\n  if b {\n    c();\n  }\n}\n",
+        "tabs.rs": "fn a() {\n\tif b {\n\t\tc();\n\t}\n}\n",
+        "no_indentation.rs": "fn a() {}\n",
+        "disabled.js": "function a() {\n  b();\n}\n",
+        "editorconfig_size": {
+            ".editorconfig": "[*.rs]\nindent_style = space\nindent_size = 8\n",
+            "a.rs": "fn a() {\n  if b {\n    c();\n  }\n}\n",
+        },
+        "editorconfig_tabs": {
+            ".editorconfig": "[*.rs]\nindent_style = tab\n",
+            "a.rs": "fn a() {\n  if b {\n    c();\n  }\n}\n",
+        },
+    }));
+
+    let path = dir.path();
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_tree_from_real_fs(path, path).await;
+    let project = Project::test(fs.clone(), [path], cx).await;
+
+    let language_registry = project.read_with(cx, |project, _| project.languages().clone());
+    language_registry.add(js_lang());
+    language_registry.add(rust_lang());
+
+    let worktree = project.update(cx, |project, cx| project.worktrees(cx).next().unwrap());
+
+    cx.executor().run_until_parked();
+
+    let open_buffer = async |path: &str, cx: &mut TestAppContext| {
+        let buffer = project
+            .update(cx, |project, cx| {
+                project.open_buffer((worktree.read(cx).id(), rel_path(path)), cx)
+            })
+            .await
+            .unwrap();
+        cx.executor().run_until_parked();
+        buffer
+    };
+    let indentation = |buffer: &Entity<Buffer>, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let settings = LanguageSettings::for_buffer(buffer.read(cx), cx);
+            (settings.hard_tabs, settings.tab_size.get())
+        })
+    };
+
+    let two_spaces = open_buffer("two_spaces.rs", cx).await;
+    assert_eq!(indentation(&two_spaces, cx), (false, 2));
+
+    // Tab-indented files keep the configured tab width.
+    let tabs = open_buffer("tabs.rs", cx).await;
+    assert_eq!(indentation(&tabs, cx), (true, 4));
+
+    let no_indentation = open_buffer("no_indentation.rs", cx).await;
+    assert_eq!(indentation(&no_indentation, cx), (false, 4));
+
+    let disabled = open_buffer("disabled.js", cx).await;
+    assert_eq!(indentation(&disabled, cx), (false, 4));
+
+    // .editorconfig takes precedence over the detected indentation.
+    let editorconfig_size = open_buffer("editorconfig_size/a.rs", cx).await;
+    assert_eq!(indentation(&editorconfig_size, cx), (false, 8));
+
+    // A detected number of spaces must not become the width of tabs.
+    let editorconfig_tabs = open_buffer("editorconfig_tabs/a.rs", cx).await;
+    assert_eq!(indentation(&editorconfig_tabs, cx), (true, 4));
+
+    // Indentation is detected again when the file changes on disk.
+    fs.save(
+        &path.join("two_spaces.rs"),
+        &"fn a() {\n\tif b {\n\t\tc();\n\t}\n}\n".into(),
+        LineEnding::Unix,
+    )
+    .await
+    .unwrap();
+    cx.executor().run_until_parked();
+    assert_eq!(indentation(&two_spaces, cx), (true, 4));
+}
+
+#[gpui::test]
 async fn test_external_editorconfig_support(cx: &mut gpui::TestAppContext) {
     init_test(cx);
 

@@ -1579,7 +1579,11 @@ mod tests {
         futures::channel::mpsc::UnboundedReceiver<lsp::FakeLanguageServer>,
         &'a mut VisualTestContext,
     ) {
-        init_test(cx, |_| {});
+        // These tests check that expansions follow the configured indentation,
+        // which detection would replace with the fixtures' own.
+        init_test(cx, |settings| {
+            settings.defaults.detect_indentation = Some(false);
+        });
 
         let fs = FakeFs::new(cx.executor());
         fs.insert_file(path!("/file.html"), text.into()).await;

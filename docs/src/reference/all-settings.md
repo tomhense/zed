@@ -3570,6 +3570,16 @@ Numbers from `6` to `100` pixels, inclusive.
 }
 ```
 
+## Detect Indentation
+
+- Description: Whether to infer `tab_size` and `hard_tabs` from a file's contents when it is opened. This uses the same heuristics as VS Code's `editor.detectIndentation`. Indentation settings from `.editorconfig` files and [modelines](../modelines.md) take precedence over the detected indentation.
+- Setting: `detect_indentation`
+- Default: `true`
+
+**Options**
+
+`boolean` values
+
 ## Hard Tabs
 
 - Description: Whether to indent lines using tab characters or multiple spaces.
@@ -4022,6 +4032,7 @@ To override settings for a language, add an entry for that language's name to th
 
 The following settings can be overridden for each specific language:
 
+- [`detect_indentation`](#detect-indentation)
 - [`enable_language_server`](#enable-language-server)
 - [`ensure_final_newline_on_save`](#ensure-final-newline-on-save)
 - [`line_ending`](#line-ending)

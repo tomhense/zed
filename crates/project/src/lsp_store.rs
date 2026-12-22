@@ -5708,6 +5708,7 @@ impl LspStore {
         .detach();
 
         self.parse_modeline(buffer, cx);
+        buffer.update(cx, |buffer, cx| buffer.detect_indentation(cx));
         self.detect_language_for_buffer(buffer, cx);
         if let Some(local) = self.as_local_mut() {
             local.initialize_buffer(buffer, cx);
@@ -5765,6 +5766,7 @@ impl LspStore {
     }
 
     fn on_buffer_reloaded(&mut self, buffer: Entity<Buffer>, cx: &mut Context<Self>) {
+        buffer.update(cx, |buffer, cx| buffer.detect_indentation(cx));
         if self.parse_modeline(&buffer, cx) {
             self.detect_language_for_buffer(&buffer, cx);
         }

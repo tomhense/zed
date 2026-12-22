@@ -8,10 +8,10 @@ pub use crate::{
     diagnostic_set::DiagnosticSet, proto,
 };
 use crate::{
-    DebuggerTextObject, LanguageScope, ModelineSettings, Outline, OutlineConfig, PLAIN_TEXT,
-    RunnableTag, TextObject, TreeSitterOptions,
+    DebuggerTextObject, DetectedIndentation, LanguageScope, ModelineSettings, Outline,
+    OutlineConfig, PLAIN_TEXT, RunnableTag, TextObject, TreeSitterOptions,
     diagnostic_set::{DiagnosticEntry, DiagnosticEntryRef, DiagnosticGroup},
-    language_settings::{AutoIndentMode, LanguageSettings},
+    language_settings::{AllLanguageSettings, AutoIndentMode, LanguageSettings},
     outline::OutlineItem,
     row_chunk::{RowChunkId, RowChunks},
     runnable::{self, RunnableRange},
@@ -41,7 +41,7 @@ use language_core::highlight_cache::{ChunkHighlightCache, ResolvedHighlights};
 
 use lsp::LanguageServerId;
 use parking_lot::Mutex;
-use settings::{SettingsStore, WorktreeId};
+use settings::{Settings as _, SettingsLocation, SettingsStore, WorktreeId};
 use smallvec::SmallVec;
 use std::{
     any::Any,
@@ -140,6 +140,7 @@ pub struct Buffer {
     has_unsaved_edits: Cell<(clock::Global, bool)>,
     changed_buffer_sets: Vec<rc::Weak<RefCell<HashSet<BufferId>>>>,
     modeline: Option<Arc<ModelineSettings>>,
+    detected_indentation: Option<DetectedIndentation>,
     _subscriptions: Vec<gpui::Subscription>,
     resolved_settings: Option<Arc<LanguageSettings>>,
     _settings_observer: Option<gpui::Subscription>,
@@ -203,6 +204,7 @@ pub struct BufferSnapshot {
     non_text_state_update_count: usize,
     pub capability: Capability,
     modeline: Option<Arc<ModelineSettings>>,
+    detected_indentation: Option<DetectedIndentation>,
     resolved_settings: Option<Arc<LanguageSettings>>,
 }
 
@@ -1177,6 +1179,7 @@ impl Buffer {
             has_conflict: false,
             changed_buffer_sets: Default::default(),
             modeline: None,
+            detected_indentation: None,
             _subscriptions: Vec::new(),
             resolved_settings: None,
             _settings_observer: Some(cx.observe_global::<SettingsStore>(|this, cx| {
@@ -1241,6 +1244,7 @@ impl Buffer {
                 non_text_state_update_count: 0,
                 capability: Capability::ReadOnly,
                 modeline,
+                detected_indentation: None,
                 resolved_settings: None,
             }
         }
@@ -1274,6 +1278,7 @@ impl Buffer {
             non_text_state_update_count: self.non_text_state_update_count,
             capability: self.capability,
             modeline: self.modeline.clone(),
+            detected_indentation: self.detected_indentation,
             resolved_settings: self.resolved_settings.clone(),
         }
     }
@@ -1562,6 +1567,44 @@ impl Buffer {
     /// Returns the [`ModelineSettings`].
     pub fn modeline(&self) -> Option<&Arc<ModelineSettings>> {
         self.modeline.as_ref()
+    }
+
+    /// Infers the buffer's indentation from its contents.
+    pub fn detect_indentation(&mut self, cx: &mut Context<Self>) {
+        if cx.try_global::<SettingsStore>().is_none() {
+            return;
+        }
+        let location = self.file.as_ref().map(|file| SettingsLocation {
+            worktree_id: file.worktree_id(cx),
+            path: file.path().as_ref(),
+        });
+        let language_name = self.language.as_ref().map(|language| language.name());
+        // These are the settings that apply without detection.
+        let settings =
+            AllLanguageSettings::get(location, cx).language(location, language_name.as_ref(), cx);
+        let detected_indentation = crate::indentation_detection::detect_indentation(
+            self.as_rope(),
+            settings.tab_size,
+            settings.hard_tabs,
+        );
+        self.set_detected_indentation(Some(detected_indentation), cx);
+    }
+
+    /// Assign the indentation detected from the buffer's contents.
+    pub fn set_detected_indentation(
+        &mut self,
+        detected_indentation: Option<DetectedIndentation>,
+        cx: &mut Context<Self>,
+    ) {
+        if detected_indentation != self.detected_indentation {
+            self.detected_indentation = detected_indentation;
+            self.refresh_resolved_settings(cx);
+        }
+    }
+
+    /// Returns the indentation detected from the buffer's contents.
+    pub fn detected_indentation(&self) -> Option<&DetectedIndentation> {
+        self.detected_indentation.as_ref()
     }
 
     /// Assign the buffer a new [`Capability`].
@@ -4319,6 +4362,11 @@ impl BufferSnapshot {
         self.modeline.as_ref()
     }
 
+    /// Returns the indentation detected from the buffer's contents.
+    pub fn detected_indentation(&self) -> Option<&DetectedIndentation> {
+        self.detected_indentation.as_ref()
+    }
+
     pub(crate) fn resolved_settings(&self) -> Option<&Arc<LanguageSettings>> {
         self.resolved_settings.as_ref()
     }
@@ -5554,6 +5602,7 @@ impl Clone for BufferSnapshot {
             non_text_state_update_count: self.non_text_state_update_count,
             capability: self.capability,
             modeline: self.modeline.clone(),
+            detected_indentation: self.detected_indentation,
             resolved_settings: self.resolved_settings.clone(),
         }
     }
