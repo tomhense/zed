@@ -31,7 +31,7 @@ mod proto_diagnostics_tests;
 
 pub use crate::language_settings::{
     AutoIndentMode, EditPredictionPromptFormat, EditPredictionsMode, IndentGuideSettings,
-    ZetaVersion,
+    IndentationOverride, ZetaVersion,
 };
 use anyhow::{Context as _, Result};
 use async_trait::async_trait;
@@ -49,6 +49,7 @@ pub use language_core::{
 };
 
 use futures::future::FutureExt as _;
+pub use indentation_detection::{DetectedIndentation, detect_indentation};
 use language_core::highlight_cache::{MAX_TEXT_HIGHLIGHT_ENTRY_BYTES, TextHighlightKey};
 use language_core::highlight_map::HighlightCaptureRef;
 pub use language_core::{
@@ -70,7 +71,6 @@ use lsp::{
     CodeActionKind, InitializeParams, LanguageServerBinary, LanguageServerBinaryOptions, Uri,
 };
 pub use manifest::{ManifestDelegate, ManifestName, ManifestProvider, ManifestQuery};
-pub use indentation_detection::{DetectedIndentation, detect_indentation};
 pub use modeline::{ModelineSettings, parse_modeline};
 use parking_lot::Mutex;
 use regex::Regex;

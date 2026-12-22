@@ -8948,6 +8948,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "indentation_selector"
+version = "0.1.0"
+dependencies = [
+ "editor",
+ "fuzzy",
+ "gpui",
+ "language",
+ "picker",
+ "project",
+ "serde_json",
+ "settings",
+ "ui",
+ "util",
+ "workspace",
+]
+
+[[package]]
 name = "indenter"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -23296,6 +23313,7 @@ dependencies = [
  "hang_telemetry",
  "image",
  "image_viewer",
+ "indentation_selector",
  "input_latency_ui",
  "inspector_ui",
  "install_cli",

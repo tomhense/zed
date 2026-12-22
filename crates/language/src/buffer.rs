@@ -11,7 +11,9 @@ use crate::{
     DebuggerTextObject, DetectedIndentation, LanguageScope, ModelineSettings, Outline,
     OutlineConfig, PLAIN_TEXT, RunnableTag, TextObject, TreeSitterOptions,
     diagnostic_set::{DiagnosticEntry, DiagnosticEntryRef, DiagnosticGroup},
-    language_settings::{AllLanguageSettings, AutoIndentMode, LanguageSettings},
+    language_settings::{
+        AllLanguageSettings, AutoIndentMode, IndentationOverride, LanguageSettings,
+    },
     outline::OutlineItem,
     row_chunk::{RowChunkId, RowChunks},
     runnable::{self, RunnableRange},
@@ -141,6 +143,7 @@ pub struct Buffer {
     changed_buffer_sets: Vec<rc::Weak<RefCell<HashSet<BufferId>>>>,
     modeline: Option<Arc<ModelineSettings>>,
     detected_indentation: Option<DetectedIndentation>,
+    indentation_override: Option<IndentationOverride>,
     _subscriptions: Vec<gpui::Subscription>,
     resolved_settings: Option<Arc<LanguageSettings>>,
     _settings_observer: Option<gpui::Subscription>,
@@ -205,6 +208,7 @@ pub struct BufferSnapshot {
     pub capability: Capability,
     modeline: Option<Arc<ModelineSettings>>,
     detected_indentation: Option<DetectedIndentation>,
+    indentation_override: Option<IndentationOverride>,
     resolved_settings: Option<Arc<LanguageSettings>>,
 }
 
@@ -1180,6 +1184,7 @@ impl Buffer {
             changed_buffer_sets: Default::default(),
             modeline: None,
             detected_indentation: None,
+            indentation_override: None,
             _subscriptions: Vec::new(),
             resolved_settings: None,
             _settings_observer: Some(cx.observe_global::<SettingsStore>(|this, cx| {
@@ -1245,6 +1250,7 @@ impl Buffer {
                 capability: Capability::ReadOnly,
                 modeline,
                 detected_indentation: None,
+                indentation_override: None,
                 resolved_settings: None,
             }
         }
@@ -1279,6 +1285,7 @@ impl Buffer {
             capability: self.capability,
             modeline: self.modeline.clone(),
             detected_indentation: self.detected_indentation,
+            indentation_override: self.indentation_override,
             resolved_settings: self.resolved_settings.clone(),
         }
     }
@@ -1590,6 +1597,19 @@ impl Buffer {
         self.set_detected_indentation(Some(detected_indentation), cx);
     }
 
+    /// Assign the indentation chosen by the user for this buffer, overriding
+    /// all settings. It is local to this replica and not persisted.
+    pub fn set_indentation_override(
+        &mut self,
+        indentation_override: Option<IndentationOverride>,
+        cx: &mut Context<Self>,
+    ) {
+        if indentation_override != self.indentation_override {
+            self.indentation_override = indentation_override;
+            self.refresh_resolved_settings(cx);
+        }
+    }
+
     /// Assign the indentation detected from the buffer's contents.
     pub fn set_detected_indentation(
         &mut self,
@@ -1605,6 +1625,11 @@ impl Buffer {
     /// Returns the indentation detected from the buffer's contents.
     pub fn detected_indentation(&self) -> Option<&DetectedIndentation> {
         self.detected_indentation.as_ref()
+    }
+
+    /// Returns the indentation chosen by the user for this buffer.
+    pub fn indentation_override(&self) -> Option<&IndentationOverride> {
+        self.indentation_override.as_ref()
     }
 
     /// Assign the buffer a new [`Capability`].
@@ -4367,6 +4392,11 @@ impl BufferSnapshot {
         self.detected_indentation.as_ref()
     }
 
+    /// Returns the indentation chosen by the user for this buffer.
+    pub fn indentation_override(&self) -> Option<&IndentationOverride> {
+        self.indentation_override.as_ref()
+    }
+
     pub(crate) fn resolved_settings(&self) -> Option<&Arc<LanguageSettings>> {
         self.resolved_settings.as_ref()
     }
@@ -5603,6 +5633,7 @@ impl Clone for BufferSnapshot {
             capability: self.capability,
             modeline: self.modeline.clone(),
             detected_indentation: self.detected_indentation,
+            indentation_override: self.indentation_override,
             resolved_settings: self.resolved_settings.clone(),
         }
     }

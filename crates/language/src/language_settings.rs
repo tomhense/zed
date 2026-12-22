@@ -339,6 +339,9 @@ impl LanguageSettings {
         if let Some(modeline) = buffer.modeline() {
             merge_with_modeline(Arc::make_mut(&mut settings), modeline);
         }
+        if let Some(indentation_override) = buffer.indentation_override() {
+            merge_with_indentation_override(Arc::make_mut(&mut settings), indentation_override);
+        }
 
         settings
     }
@@ -384,6 +387,9 @@ impl LanguageSettings {
 
         if let Some(modeline) = buffer.modeline() {
             merge_with_modeline(Arc::make_mut(&mut settings), modeline);
+        }
+        if let Some(indentation_override) = buffer.indentation_override() {
+            merge_with_indentation_override(Arc::make_mut(&mut settings), indentation_override);
         }
 
         settings
@@ -808,6 +814,22 @@ fn merge_with_modeline(settings: &mut LanguageSettings, modeline: &ModelineSetti
     settings
         .ensure_final_newline_on_save
         .merge_from_option(modeline.ensure_final_newline.as_ref());
+}
+
+/// Indentation chosen by the user for a single buffer. It takes precedence
+/// over all settings, including `.editorconfig` files and modelines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IndentationOverride {
+    pub hard_tabs: bool,
+    pub tab_size: NonZeroU32,
+}
+
+fn merge_with_indentation_override(
+    settings: &mut LanguageSettings,
+    indentation_override: &IndentationOverride,
+) {
+    settings.hard_tabs = indentation_override.hard_tabs;
+    settings.tab_size = indentation_override.tab_size;
 }
 
 fn merge_with_detected_indentation(

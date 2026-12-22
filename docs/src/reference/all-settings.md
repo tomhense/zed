@@ -2488,6 +2488,7 @@ Like `extend_list_on_newline`, this can be set per language under `languages`.
     "active_language_button": true,
     "cursor_position_button": true,
     "line_endings_button": false,
+    "indentation_button": true,
     "active_encoding_button": "non_utf8",
     "pending_keystrokes_indicator": true
   }
@@ -2500,6 +2501,7 @@ Like `extend_list_on_newline`, this can be set per language under `languages`.
 - `active_language_button`: Whether to show the active language button (clicking it opens the language selector)
 - `cursor_position_button`: Whether to show the cursor position button (clicking it opens the go-to-line/column input)
 - `line_endings_button`: Whether to show the active line endings button (clicking it opens the line-ending selector)
+- `indentation_button`: Whether to show the active indentation button (clicking it opens the indentation selector, which changes the indentation of the current file)
 - `active_encoding_button`: When to show the active encoding button: `"enabled"`, `"disabled"`, or `"non_utf8"` (only for encodings other than UTF-8 without BOM)
 - `pending_keystrokes_indicator`: Whether to show an indicator while multi-stroke input is pending. If the input has a timeout, a countdown is shown and hovering the indicator pauses it. Its binding preview popover is disabled when the which-key popup is enabled (see [key bindings](../key-bindings.md#precedence))
 
