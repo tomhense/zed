@@ -523,6 +523,7 @@ struct AutoindentRequestEntry {
     /// the edit, so it cannot be used with the before_edit snapshot.
     old_row: Option<u32>,
     indent_size: IndentSize,
+    tab_size: NonZeroU32,
     original_indent_column: Option<u32>,
     only_explicit_outdents: bool,
 }
@@ -2145,7 +2146,8 @@ impl Buffer {
                     let position = entry.range.start;
                     let new_row = position.to_point(&snapshot).row;
                     let new_end_row = entry.range.end.to_point(&snapshot).row + 1;
-                    language_indent_sizes_by_new_row.push((new_row, entry.indent_size));
+                    language_indent_sizes_by_new_row
+                        .push((new_row, (entry.indent_size, entry.tab_size)));
 
                     if let Some(old_row) = entry.old_row {
                         old_to_new_rows.insert(old_row, new_row);
@@ -2165,6 +2167,7 @@ impl Buffer {
                     contiguous_ranges(old_to_new_rows.keys().copied(), max_rows_between_yields);
                 let mut language_indent_sizes = language_indent_sizes_by_new_row.iter().peekable();
                 let mut language_indent_size = IndentSize::default();
+                let mut tab_size = NonZeroU32::MIN;
                 for old_edited_range in old_edited_ranges {
                     let suggestions = request
                         .before_edit
@@ -2180,7 +2183,7 @@ impl Buffer {
                                 if *row > new_row {
                                     break;
                                 }
-                                language_indent_size = *size;
+                                (language_indent_size, tab_size) = *size;
                                 language_indent_sizes.next();
                             }
 
@@ -2194,6 +2197,7 @@ impl Buffer {
                                         .before_edit
                                         .logical_indent_size_for_line(suggestion.basis_row)
                                 })
+                                .with_kind(language_indent_size.kind, tab_size)
                                 .with_delta(suggestion.delta, language_indent_size);
                             old_suggestions
                                 .insert(new_row, (suggested_indent, suggestion.within_error));
@@ -2206,6 +2210,7 @@ impl Buffer {
                 // if they differ from the old suggestion for that line.
                 let mut language_indent_sizes = language_indent_sizes_by_new_row.iter().peekable();
                 let mut language_indent_size = IndentSize::default();
+                let mut tab_size = NonZeroU32::MIN;
                 for (row_range, original_indent_column, only_explicit_outdents) in row_ranges {
                     let new_edited_row_range = if request.is_block_mode {
                         row_range.start..row_range.start + 1
@@ -2224,7 +2229,7 @@ impl Buffer {
                                 if *row > new_row {
                                     break;
                                 }
-                                language_indent_size = *size;
+                                (language_indent_size, tab_size) = *size;
                                 language_indent_sizes.next();
                             }
 
@@ -2235,6 +2240,7 @@ impl Buffer {
                                 .unwrap_or_else(|| {
                                     snapshot.logical_indent_size_for_line(suggestion.basis_row)
                                 })
+                                .with_kind(language_indent_size.kind, tab_size)
                                 .with_delta(suggestion.delta, language_indent_size);
 
                             if old_suggestions.get(&new_row).is_none_or(
@@ -3086,6 +3092,7 @@ impl Buffer {
                             Some(old_start.row)
                         },
                         indent_size: before_edit.language_indent_size_at(range.start, cx),
+                        tab_size: before_edit.settings_at(range.start, cx).tab_size,
                         range: self.anchor_before(new_start + range_of_insertion_to_indent.start)
                             ..self.anchor_after(new_start + range_of_insertion_to_indent.end),
                     }
@@ -3151,6 +3158,7 @@ impl Buffer {
                 range: before_edit.anchor_before(range.start)..before_edit.anchor_after(range.end),
                 old_row: None,
                 indent_size: before_edit.language_indent_size_at(range.start, cx),
+                tab_size: before_edit.settings_at(range.start, cx).tab_size,
                 original_indent_column: None,
                 only_explicit_outdents: false,
             })
@@ -3811,6 +3819,7 @@ impl BufferSnapshot {
         &self,
         rows: impl Iterator<Item = u32>,
         single_indent_size: IndentSize,
+        tab_size: NonZeroU32,
     ) -> BTreeMap<u32, IndentSize> {
         let mut result = BTreeMap::new();
 
@@ -3826,6 +3835,7 @@ impl BufferSnapshot {
                         .get(&suggestion.basis_row)
                         .copied()
                         .unwrap_or_else(|| self.logical_indent_size_for_line(suggestion.basis_row))
+                        .with_kind(single_indent_size.kind, tab_size)
                         .with_delta(suggestion.delta, single_indent_size)
                 } else {
                     self.indent_size_for_line(row)
@@ -6039,6 +6049,25 @@ impl IndentSize {
         match self.kind {
             IndentKind::Space => ' ',
             IndentKind::Tab => '\t',
+        }
+    }
+
+    /// Converts this indentation to the given kind while keeping its width,
+    /// so that indentation derived from another line follows the buffer's
+    /// indentation settings. Spaces that don't fill a whole number of tabs
+    /// can't be expressed with tabs and are kept.
+    pub fn with_kind(self, kind: IndentKind, tab_size: NonZeroU32) -> Self {
+        if self.kind == kind || self.len == 0 {
+            return self;
+        }
+        let tab_size = tab_size.get();
+        match kind {
+            IndentKind::Space => Self::spaces(self.len * tab_size),
+            IndentKind::Tab if self.len.is_multiple_of(tab_size) => Self {
+                len: self.len / tab_size,
+                kind: IndentKind::Tab,
+            },
+            IndentKind::Tab => self,
         }
     }
 

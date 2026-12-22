@@ -45,6 +45,7 @@ use std::{
     io,
     iter::{self, FromIterator},
     mem,
+    num::NonZeroU32,
     ops::{self, Add, AddAssign, ControlFlow, Range, RangeBounds, Sub, SubAssign},
     rc::Rc,
     str,
@@ -4573,6 +4574,7 @@ impl MultiBufferSnapshot {
         let mut rows = rows.into_iter().peekable();
         let mut prev_row = u32::MAX;
         let mut prev_language_indent_size = IndentSize::default();
+        let mut prev_tab_size = NonZeroU32::MIN;
 
         while let Some(row) = rows.next() {
             cursor.seek(&Point::new(row, 0));
@@ -4581,14 +4583,17 @@ impl MultiBufferSnapshot {
             };
 
             // Retrieve the language and indent size once for each disjoint region being indented.
-            let single_indent_size = if row.saturating_sub(1) == prev_row {
-                prev_language_indent_size
+            let (single_indent_size, tab_size) = if row.saturating_sub(1) == prev_row {
+                (prev_language_indent_size, prev_tab_size)
             } else {
-                region
-                    .buffer
-                    .language_indent_size_at(Point::new(row, 0), cx)
+                let position = Point::new(row, 0);
+                (
+                    region.buffer.language_indent_size_at(position, cx),
+                    region.buffer.settings_at(position, cx).tab_size,
+                )
             };
             prev_language_indent_size = single_indent_size;
+            prev_tab_size = tab_size;
             prev_row = row;
 
             let start_buffer_row = region.buffer_range.start.row;
@@ -4608,9 +4613,10 @@ impl MultiBufferSnapshot {
             let buffer_rows = rows_for_excerpt
                 .drain(..)
                 .map(|row| start_buffer_row + row - start_multibuffer_row);
-            let buffer_indents = region
-                .buffer
-                .suggested_indents(buffer_rows, single_indent_size);
+            let buffer_indents =
+                region
+                    .buffer
+                    .suggested_indents(buffer_rows, single_indent_size, tab_size);
             for (row, indent) in buffer_indents {
                 if cb(
                     MultiBufferRow(start_multibuffer_row + row - start_buffer_row),

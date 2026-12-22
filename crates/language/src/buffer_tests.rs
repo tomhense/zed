@@ -16,6 +16,7 @@ use settings::{AllLanguageSettingsContent, LanguageSettingsContent};
 use std::collections::BTreeSet;
 use std::{
     env,
+    num::NonZeroU32,
     ops::Range,
     sync::LazyLock,
     time::{Duration, Instant},
@@ -2103,6 +2104,75 @@ fn test_autoindent_with_soft_tabs(cx: &mut App) {
 
         buffer
     });
+}
+
+#[gpui::test]
+fn test_autoindent_uses_configured_indent_kind(cx: &mut App) {
+    init_settings(cx, |_| {});
+
+    cx.new(|cx| {
+        let mut buffer = Buffer::local("fn a() {\n\tb();\n}", cx).with_language(rust_lang(), cx);
+        let four = NonZeroU32::new(4).expect("non-zero");
+
+        // The new line follows the width of the tab-indented line, but uses
+        // the configured spaces.
+        buffer.set_indentation_override(
+            Some(IndentationOverride {
+                hard_tabs: false,
+                tab_size: four,
+            }),
+            cx,
+        );
+        buffer.edit(
+            [(Point::new(1, 5)..Point::new(1, 5), "\nc();")],
+            Some(AutoindentMode::EachLine),
+            cx,
+        );
+        assert_eq!(buffer.text(), "fn a() {\n\tb();\n    c();\n}");
+
+        buffer.set_indentation_override(
+            Some(IndentationOverride {
+                hard_tabs: true,
+                tab_size: four,
+            }),
+            cx,
+        );
+        buffer.edit(
+            [(Point::new(2, 8)..Point::new(2, 8), "\nd();")],
+            Some(AutoindentMode::EachLine),
+            cx,
+        );
+        assert_eq!(buffer.text(), "fn a() {\n\tb();\n    c();\n\td();\n}");
+
+        buffer
+    });
+}
+
+#[test]
+fn test_indent_size_with_kind() {
+    let four = NonZeroU32::new(4).expect("non-zero");
+    let tabs = |len| IndentSize {
+        len,
+        kind: IndentKind::Tab,
+    };
+    assert_eq!(
+        tabs(2).with_kind(IndentKind::Space, four),
+        IndentSize::spaces(8)
+    );
+    assert_eq!(
+        IndentSize::spaces(8).with_kind(IndentKind::Tab, four),
+        tabs(2)
+    );
+    // Partial tab stops can't be expressed with tabs.
+    assert_eq!(
+        IndentSize::spaces(6).with_kind(IndentKind::Tab, four),
+        IndentSize::spaces(6)
+    );
+    assert_eq!(
+        IndentSize::spaces(0).with_kind(IndentKind::Tab, four),
+        IndentSize::spaces(0)
+    );
+    assert_eq!(tabs(1).with_kind(IndentKind::Tab, four), tabs(1));
 }
 
 #[gpui::test]

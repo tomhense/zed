@@ -6626,7 +6626,16 @@ async fn test_newline_documentation_comments(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn test_newline_closing_comment_indent_across_languages(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
+    // Mirror Go's language config, which the language registry would apply.
+    init_test(cx, |settings| {
+        settings.languages.0.insert(
+            "Go".into(),
+            LanguageSettingsContent {
+                hard_tabs: Some(true),
+                ..Default::default()
+            },
+        );
+    });
     let mut cx = EditorTestContext::new(cx).await;
 
     let go_language = languages::language("go", tree_sitter_go::LANGUAGE.into());
@@ -6816,6 +6825,51 @@ async fn test_tab(cx: &mut TestAppContext) {
         a
            «🏀ˇ»🏀«🏀ˇ»🏀«🏀ˇ»
     "});
+}
+
+#[gpui::test]
+async fn test_tab_in_leading_whitespace_uses_configured_indent_kind(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+
+    let mut cx = EditorTestContext::new(cx).await;
+    let language = Arc::new(
+        Language::new(
+            LanguageConfig::default(),
+            Some(tree_sitter_rust::LANGUAGE.into()),
+        )
+        .with_indents_query(r#"(_ "(" ")" @end) @indent"#)
+        .unwrap(),
+    );
+    cx.update_buffer(|buffer, cx| buffer.set_language(Some(language), cx));
+
+    // The suggested indentation is derived from tab-indented lines, but the
+    // buffer is set to indent with spaces.
+    cx.update_buffer(|buffer, cx| {
+        buffer.set_indentation_override(
+            Some(language::IndentationOverride {
+                hard_tabs: false,
+                tab_size: NonZeroU32::new(2).unwrap(),
+            }),
+            cx,
+        )
+    });
+    cx.set_state("const a: B = (\n\tc(\nˇ\n\t)\n);\n");
+    cx.update_editor(|e, window, cx| e.tab(&Tab, window, cx));
+    cx.assert_editor_state("const a: B = (\n\tc(\n    ˇ\n\t)\n);\n");
+
+    // And the other way around.
+    cx.update_buffer(|buffer, cx| {
+        buffer.set_indentation_override(
+            Some(language::IndentationOverride {
+                hard_tabs: true,
+                tab_size: NonZeroU32::new(4).unwrap(),
+            }),
+            cx,
+        )
+    });
+    cx.set_state("const a: B = (\n    c(\nˇ\n    )\n);\n");
+    cx.update_editor(|e, window, cx| e.tab(&Tab, window, cx));
+    cx.assert_editor_state("const a: B = (\n    c(\n\t\tˇ\n    )\n);\n");
 }
 
 #[gpui::test]
@@ -7016,7 +7070,16 @@ async fn test_tab_in_leading_whitespace_auto_indents_lines(cx: &mut TestAppConte
 
 #[gpui::test]
 async fn test_tab_after_closing_comment_delimiter(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
+    // Mirror Go's language config, which the language registry would apply.
+    init_test(cx, |settings| {
+        settings.languages.0.insert(
+            "Go".into(),
+            LanguageSettingsContent {
+                hard_tabs: Some(true),
+                ..Default::default()
+            },
+        );
+    });
     let mut cx = EditorTestContext::new(cx).await;
     cx.update_buffer(|buffer, cx| {
         buffer.set_language(
